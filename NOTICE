@@ -1,0 +1,50 @@
+idea-skill
+Copyright 2026 Kahngjoon Koh
+https://github.com/kahngjoonkoh/idea-skill
+
+Licensed under the Apache License, Version 2.0 (see LICENSE). Whoever passes this work on keeps this NOTICE file with it.
+
+It contains material adapted from two works by others. The paths below are those of the repository; in an installed copy,
+skill/ is the folder that this file is in.
+
+
+1. El Agente Creativo: The Many Ways an Idea Begins
+   Zijian Zhang, Jérôme F. Gonthier, Kouhei Nakaji, Alex Zook, Alán Aspuru-Guzik, Varinia Bernales (2026)
+   https://arxiv.org/abs/2612.21016
+
+   Licensed under the Creative Commons Attribution 4.0 International licence (CC BY 4.0), without warranties:
+   https://creativecommons.org/licenses/by/4.0/
+
+   What was adapted: the request to a writer, from Table 18 of the paper, version 1 ("Shared authoring prompt for the Writer
+   and the direct-author coding agent"). It is in skill/workflows/quick.js and skill/workflows/fresh.js, where each writer is
+   asked for one idea. Kept, partly word for word: the role of an independent proposer who returns only the core of one idea;
+   the paragraph that begins "This is not a grant proposal"; the parts of an idea and their word limits (central idea 90, why
+   it matters 70, why it is not obvious 100, key prediction 70); one central claim and one distinguishing prediction; to
+   explore instead of summing up; and that the idea must stand alone. In fresh.js also: to improve the idea and not its
+   wording, to list only papers that were really used, and that their number earns nothing.
+
+   What was changed: Table 18 prints one search direction for everybody. Here every writer gets a direction of its own, as in
+   the paper's full system, but all of them are handed out at the start, while the paper's controller adapts them as ideas
+   come in. The prediction has to be able to fail. The paper's judging criteria are replaced by ones written for this
+   project. The answer has to be in plain language. The sentence about effort, the JSON format and the placeholders are gone.
+   In quick.js, the results of a short search take the place of the packet of abstracts.
+
+   The paper describes a controller and a selector but does not print their prompts. The requests for handing out directions
+   and for picking ideas follow that description in this project's own words; all other prompts are this project's own. The
+   authors of the paper have not endorsed this project.
+
+
+2. IDEAgent
+   Varun Gumma, Navonil Majumder, Soumitra Sinhahajari, Soujanya Poria (2026)
+   https://github.com/declare-lab/IDEAgent, at commit 86ff58ff9065600f4bd81eb415a1b3565130b11b
+
+   Licence: MIT, as declared in its pyproject.toml. The repository holds no licence file and no copyright line.
+
+   What was adapted: the settings file that skill/scripts/build.py writes follows configs/ideagent.yaml. Changed settings:
+   accepted drafts are not refined, soundness is judged by three votes instead of five with two enough to reject, the number
+   of drafts and the folders come from the run, the store of accepted drafts grows with that number if it is above ten, and
+   the entries for the models are placeholders, because Claude Code helpers answer the calls.
+
+   IDEAgent itself is not part of this repository. The first deeper run downloads it from its authors.
+   skill/scripts/driver.py leaves its files as they are and replaces two things while it runs: the client that would call a
+   model over the network, and the switch that numbers the soundness votes.

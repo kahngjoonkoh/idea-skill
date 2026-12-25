@@ -1,0 +1,45 @@
+cff-version: 1.2.0
+message: If this skill helped your research, please cite it together with the works under "references" that it builds on.
+title: "idea-skill: a Claude Code skill that finds research ideas and tries to refute them"
+type: software
+version: 1.0.0
+authors:
+  - family-names: Koh
+    given-names: Kahngjoon
+repository-code: https://github.com/kahngjoonkoh/idea-skill
+license: Apache-2.0
+keywords:
+  - research ideation
+  - multi-agent systems
+  - Claude Code
+references:
+  - type: article
+    title: "El Agente Creativo: The Many Ways an Idea Begins"
+    authors:
+      - family-names: Zhang
+        given-names: Zijian
+      - family-names: Gonthier
+        given-names: Jérôme F.
+      - family-names: Nakaji
+        given-names: Kouhei
+      - family-names: Zook
+        given-names: Alex
+      - family-names: Aspuru-Guzik
+        given-names: Alán
+      - family-names: Bernales
+        given-names: Varinia
+    year: 2026
+    url: https://arxiv.org/abs/2612.21016
+  - type: article
+    title: "IDEAgent: Agentic Quality-Diversity Search for Research Idea Generation"
+    authors:
+      - family-names: Gumma
+        given-names: Varun
+      - family-names: Majumder
+        given-names: Navonil
+      - family-names: Sinhahajari
+        given-names: Soumitra
+      - family-names: Poria
+        given-names: Soujanya
+    year: 2026
+    url: https://arxiv.org/abs/2607.22375
