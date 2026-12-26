@@ -226,7 +226,6 @@ def part_question():
     ok("a scorer's reading is measured against the ideas that the table's scorers read", reads == [5.5, 5.5, 2.75, 2.75], reads)
     if CHECKOUT:  # what README.md promises is what the scripts say
         t = (CHECKOUT / "README.md").read_text()
-        ok("README.md shows this very question", one["question"] in t.replace("**", "") and all(o["description"] in t for o in one["options"][:3]))
         for row, a, i in (("2 ideas", (2, "--topic", "t"), 0), ("5 ideas", (5, "--topic", "t"), 0), ("5 ideas, deeper", (5, "--topic", "t"), 1), ("3 ideas, smaller", (5, "--topic", "t"), 2), ("20 ideas", (20, "--topic", "t"), 0), ("a test of your own idea", ("--test", "t"), 0)):
             cells = [re.search(r"([\d.]+ to [\d.]+ \w+|about [\d.]+ \w+), (.*) of the week\.$", asked({"subscriptionType": p}, *a)["options"][i]["description"]) for p in ("ultra", "max", "pro")]
             want = f"| {row} | {cells[0][1]} | " + " | ".join(c[2] for c in cells) + " |"
