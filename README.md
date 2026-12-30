@@ -1,6 +1,6 @@
 # /idea
 
-A skill for [Claude Code](https://code.claude.com/docs/en/skills) that finds research ideas on a topic. Some helpers (separate Claude agents) write short drafts, others try to knock each one down, and you get the few that are left: best first, each with the closest published work and a cheap first test. It can also try to knock down an idea of your own.
+A skill for [Claude Code](https://code.claude.com/docs/en/skills) and [other agent programs](#other-agent-programs) that finds research ideas on a topic. Some helpers (separate agents) write short drafts, others try to knock each one down, and you get the few that are left: best first, each with the closest published work and a cheap first test. It can also try to knock down an idea of your own.
 
 ```
 /idea sparse attention 5
@@ -16,12 +16,12 @@ curl -fsSL https://raw.githubusercontent.com/kahngjoonkoh/idea-skill/main/instal
 
 You need:
 
-- **Claude Code 2.1.232 or later**, with a paid plan or an API key. On the Pro plan, first turn on "Dynamic workflows" in `/config`.
+- **Claude Code 2.1.232 or later**, with a paid plan or an API key. On the Pro plan, first turn on "Dynamic workflows" in `/config`. Or [another agent program](#other-agent-programs) and Node.js 18 or later.
 - **Python 3.10 or later**, as `python3`.
 - **Linux.** macOS and WSL are untested, and on macOS nothing limits the memory of the helpers' test scripts.
 - Optional: [alphaXiv](https://www.alphaxiv.org/docs/mcp), for a better paper search.
 
-The same line updates it later. What was in `~/.claude/skills/idea` before is kept in `~/.claude/skills-retired`.
+The same line updates it later. It goes to `~/.claude/skills/idea`, and to `~/.agents/skills/idea` if one of the other programs is there. What was in such a folder before is kept in `skills-retired` beside `skills`.
 
 **Permissions.** The helpers search the web and run small Python scripts that they write. They are told to change nothing outside the run's folder, but only the permissions you give Claude Code enforce that. In manual mode a run often stops to wait for your OK. In [auto mode](https://code.claude.com/docs/en/permission-modes) that usually happens once, the first time you ever start a workflow.
 
@@ -37,6 +37,34 @@ The same line updates it later. What was in `~/.claude/skills/idea` before is ke
 | `/idea continue` | an unfinished run in this project goes on, for example after a restart |
 | `/idea list` | your finished runs |
 
+## Other agent programs
+
+Outside Claude Code, a script of the skill (`workflow.mjs`) starts the helpers: each one is a fresh, separate run of the program you are in.
+
+| Program | State | You type | What keeps helpers in the run's folder |
+|---|---|---|---|
+| Pi | helpers tested | `/skill:idea TOPIC 8` | bubblewrap, if installed |
+| OpenCode | helpers tested | ask for the idea skill | bubblewrap, if installed |
+| Codex | written from its documentation, never run | `$idea TOPIC 8` | its own sandbox |
+| Gemini CLI, Copilot CLI | written from their documentation, never run | ask for the idea skill | bubblewrap, if installed |
+| any other | your own command | however it calls skills | nothing |
+
+- **Without a sandbox, only instructions hold the helpers back.** Those that search or test read web pages and run commands without asking you; in Pi and OpenCode, those that only write or judge get no shell. With [bubblewrap](https://github.com/containers/bubblewrap) (Linux) they can still read your files (not `~/.ssh` and other key folders) and see the environment variables of your session, but write files only in the run's folder, temporary folders and the program's data. The network and services on your computer stay open to them, apart from Docker.
+- **Before the first question** the skill asks one helper one small thing, and tells you if that fails. If the program runs its shell in a sandbox, it has to allow the skill's commands outside it.
+- **OpenCode** keeps an archived session for every helper.
+- **No weekly limit is shown,** only a rough number of tokens. The figures were measured with Claude, and a small or local model may take much longer and judge worse.
+- **It works in your chat,** which stays busy until the report is there.
+
+Lines in `~/.local/share/idea/me.md` that set this up, all optional:
+
+```markdown
+Helpers at once: 2
+Helper model: provider/name
+Helper command: my-agent --print
+```
+
+Four helpers work side by side if you say nothing; choose fewer for a model on your own graphics card. `Helper command` is for a program that is not in the table: it gets a request on stdin and prints the answer.
+
 ## How it works
 
 For 5 ideas, 25 helpers take part:
@@ -45,7 +73,7 @@ For 5 ideas, 25 helpers take part:
 2. Ten write one draft each, without seeing the others.
 3. Four look for the paper that already answers a draft, or for its fatal flaw, and one puts the survivors in order.
 4. Four others check the best seven again, run a short test on your processor and repair the text.
-5. Three rank what is left without knowing who wrote what. Claude then settles the order.
+5. Three rank what is left without knowing who wrote what. The agent you talk to then settles the order.
 
 If too few survive, one more round of drafts follows, which the estimate does not include. After that you get what is left, and it says so.
 
@@ -72,7 +100,7 @@ If a run hits your five-hour limit, it usually goes on by itself after the reset
 
 - **It can't prove that an idea is new.** It can only say what it did not find, and language models are [shaky judges of novelty](https://arxiv.org/abs/2610.02022).
 - **Its order is an opinion, not a forecast.** When researchers [carried out ideas](https://arxiv.org/abs/2506.20803), the AI-written ones fell further below their scores on paper than the human ones.
-- **Its helpers share blind spots,** because they are all Claude.
+- **Its helpers share blind spots,** because they are all the same model.
 - **The short test is a toy:** at most ten minutes. It can end an idea, not confirm one.
 - **It is for research questions only,** and does best where the papers are on arXiv.
 - **Nobody has compared it with a plain prompt yet.**
@@ -94,7 +122,7 @@ Helpers are told to skip your CLAUDE.md. What they must know goes after `Rules f
 
 Everything is saved on your computer: each run, with the time, tokens and share of the week it took, in the project's `idea-runs/` folder (or in `runs/`, if there is one), where git ignores it, and your list of runs and what you said about ideas in `~/.local/share/idea/`.
 
-Nothing is sent to the author. What does leave your computer: what any Claude Code session sends to Claude, the helpers' searches about your topic or idea (on the web, and at alphaXiv if you connected it), and the IDs of papers that it looks up at arXiv, OpenAlex and Semantic Scholar.
+Nothing is sent to the author. What does leave your computer: what any session of your agent program sends to its model, the helpers' searches about your topic or idea (on the web, and at alphaXiv if you connected it), and the words and paper IDs that it looks up at arXiv, OpenAlex and Semantic Scholar.
 
 ## Uninstall
 

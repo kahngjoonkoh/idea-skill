@@ -5,9 +5,9 @@ usage: status.py [RUN] [--bulk MODEL|none]
 
 Without RUN: every unfinished run in ./runs and ./idea-runs, and the newest one in detail. Works for run folders made
 before version 1.0 too. It changes nothing, except with --bulk, which replaces the model the run was started with, for
-example after the user changed model.
+example after the user changed model. Outside Claude Code it also writes the next call to RUN/call.json, for workflow.mjs.
 """
-import argparse, json, os, re, shlex, sys
+import argparse, json, os, re, shlex, sys, time
 from datetime import datetime
 from pathlib import Path
 
@@ -15,6 +15,7 @@ sys.dont_write_bytecode = True
 import estimate
 from estimate import own, rounds, scoring, second as second_check, step, up
 from funnel import costs, kind_of, looks, name, read, rules, state
+from harness import harness
 
 HERE = Path(__file__).resolve().parent
 quoted = lambda f: shlex.quote(str(f))  # a folder's name may hold a space, and the commands printed here are run as they are
@@ -42,6 +43,9 @@ if not run.is_dir():
 info = read(run / "run.json", {})
 if not info.get("mode"):
     sys.exit(f"{run} is not a run this skill can continue. " + ("It is finished: read its RESULTS.md." if (run / "RESULTS.md").exists() else "It was made before runs could be continued."))
+if harness() != info.get("harness", "claude") and harness():  # it goes on in another agent program than it was started in
+    print(f"This run was started in {info.get('harness') or 'Claude Code'} and goes on with {harness()} helpers.")
+claude, runner = harness() == "claude", f"node {quoted(HERE / 'workflow.mjs')}"
 mode, common, split, old = info["mode"], info["common"], info.get("split", {}), "checks" not in info
 if a.bulk:
     common["bulk"] = a.bulk
@@ -74,7 +78,8 @@ def standard_run() -> tuple[list, str, str]:
     steps, calls = [], [("", "")]
 
     def workflow(file: str, save: str, **more):
-        calls.append(("Workflow(" + json.dumps({"scriptPath": str(kit / file), "args": {**common, **more}}, ensure_ascii=False) + ")", f"python3 {quoted(kit / 'save.py')} {quoted(run)} {save} OUTPUT_FILE"))
+        what = json.dumps({"scriptPath": str(kit / file), "args": {**common, **more}}, ensure_ascii=False)
+        calls.append((f"Workflow({what})" if claude else what, f"python3 {quoted(kit / 'save.py')} {quoted(run)} {save} OUTPUT_FILE"))
 
     def again(after: str):  # save.py was cut off before it had finished
         steps.append((f"the bookkeeping after {after}", False, []))
@@ -146,26 +151,35 @@ print(f"{run}\nkind: {kind_of(info)}{' (made before version 1.0)' if old else ''
 guide = {"normal": "deeper", "deep": "deeper"}.get(mode, mode)
 print(f"follow: {HERE.parent / 'references/older-runs.md'}" if old else f"follow: {run / 'kit' / (guide + '.md')}, and common.md next to it")
 if mode != "standard":
-    print(f"common args: {json.dumps(common)}")
+    print(f"common args: {json.dumps(common)}" + ("" if claude else "\nworkflows: no Workflow tool here; see \"Outside Claude Code\" in common.md, with this command: " + runner))
 if split.get("fresh") and mode != "standard":
     print(f"fresh.js also takes: keep {split['fresh']}, plain {split['plain']}")
 for label, done, _ in STEPS:
     print(f"  {'done' if done else 'TO DO':<6} {label}")
 
-# A workflow can finish after the copy that started it was gone. Its result is then only in Claude Code's own folder.
+# A workflow can finish after the copy that started it was gone. Its result is then only in Claude Code's own folder, or in RUN/work.
+making = json.loads(call.removeprefix("Workflow(").removesuffix(")"))["scriptPath"] if call.startswith(("Workflow(", "{")) else ""
 saved = {c.get("from") for c in costs(run)}
 started = datetime.fromisoformat(info["started"]).timestamp() if info.get("started") else (run / "kit").stat().st_mtime if has("kit") else (run / "run.json").stat().st_ctime
-for f in Path(os.environ.get("CLAUDE_CODE_TMPDIR") or "/tmp").glob("claude-*/*/*/tasks/*.output"):
+for f in [*Path(os.environ.get("CLAUDE_CODE_TMPDIR") or "/tmp").glob("claude-*/*/*/tasks/*.output"), *run.glob("work/*/*.output")]:
     try:
         if f.name in saved or f.is_symlink() or f.stat().st_mtime < started:
             continue
         text = f.read_text()
         if text.startswith("{") and f"run folder: {run}" in (d := json.loads(text)).get("logs", []):
             print(f"FINISHED BUT NOT SAVED: {f} ({d.get('summary', '')[:70]}). Keep it with save.py instead of repeating that step.")
-            if call.startswith("Workflow(") and f"description: '{d.get('summary')}'" in Path(json.loads(call[9:-1])["scriptPath"]).read_text():
-                call, then = then.replace("OUTPUT_FILE", quoted(f)), ""  # it is the result that the next step would make again
+            if making and f"description: '{d.get('summary')}'" in Path(making).read_text():
+                call, then, making = then.replace("OUTPUT_FILE", quoted(f)), "", ""  # it is the result that the next step would make again
     except (OSError, ValueError):
         continue
+
+if making and not claude:  # no Workflow tool: the call goes into a file, so that nobody has to copy it
+    (run / "call.json").write_text(call + "\n")
+    call = f"{runner} start {quoted(run / 'call.json')}"
+    then = f"wait for it with the command that this prints, then: {then}"
+for f in run.glob("work/*/alive"):
+    if time.time() - f.stat().st_mtime < 30 and not list(f.parent.glob("*.output")):
+        print(f"STILL RUNNING: {f.parent.name}. Do not start it again; wait with: {runner} wait {quoted(f.parent)}")
 
 todo = [(label, takes) for label, done, takes in STEPS if not done]
 if todo:

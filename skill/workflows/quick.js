@@ -38,7 +38,7 @@ async function light(prompt, opts) {
   return agent(prompt, opts)
 }
 const S = (description) => ({ type: 'string', description })
-const SEARCH = `Load the paper tools with ToolSearch: select:mcp__claude_ai_alphaXiv__discover_papers,mcp__claude_ai_alphaXiv__answer_pdf_queries,mcp__claude_ai_alphaXiv__get_paper_content,WebSearch. If the three alphaXiv tools are not there, try the same names beginning with mcp__alphaxiv__ instead. If those are missing too, or ask for a sign-in, search arxiv.org with WebSearch and open the papers there.
+const SEARCH = `${A.search || 'Load the paper tools with ToolSearch: select:mcp__claude_ai_alphaXiv__discover_papers,mcp__claude_ai_alphaXiv__answer_pdf_queries,mcp__claude_ai_alphaXiv__get_paper_content,WebSearch. If the three alphaXiv tools are not there, try the same names beginning with mcp__alphaxiv__ instead. If those are missing too, or ask for a sign-in, search arxiv.org with WebSearch and open the papers there.'}
 Every paper ID and title comes from a tool result in this run, never from memory. Queries describe the subject only: no person's name (authors included), no project or company of ours. If a site refuses automated access, use another source.`
 
 const FOUND = { type: 'object', required: ['papers', 'settled', 'disputed'], properties: {

@@ -39,7 +39,7 @@ const SCORES = { type: 'object', required: ['scores', 'ranking', 'why_top_three'
 const scorePrompt = (order) => `You are an independent scorer of research ideas. You wrote none of them. Do not let the writing style sway you.
 Read these two files first, in full: ${RUN}/judge-brief.md (the job, the topic gate, what is known, resources, evidence rules) and ${RUN}/kit/rubric.md.
 Every idea has been checked twice for prior work and loopholes, has been repaired, and has had one short test of about the same size. The texts report the searches and the test as plain facts. Then read every idea in full, in this order: ${order.map(p => `${RUN}/final/${p}.md`).join(', ')}.
-Open no other file in this folder: some say who wrote which idea or what the checkers thought, and would spoil your independence. ${RULES} You may open a cited paper when a score turns on it (load WebFetch, or the alphaXiv tool answer_pdf_queries, with ToolSearch), but you need not re-check everything.
+Open no other file in this folder: some say who wrote which idea or what the checkers thought, and would spoil your independence. ${RULES} You may open a cited paper when a score turns on it (${A.search ? `python3 '${RUN}/kit/search.py' --open ID` : 'load WebFetch, or the alphaXiv tool answer_pdf_queries, with ToolSearch'}), but you need not re-check everything.
 
 (1) The topic gate, then the research screen R1 to R4. An idea that fails any line gets scored=false and 0 on every criterion.
 (2) The eight criteria, 0 to 3, by the written level requirements. Be strict: a level is earned only if the text states what that level requires. Novelty is 1 where earlier work covers most of the question; 3 is possible, because two separate checkers have searched, but only where nothing listed answers even part of it. A result that is nearly forced costs points on sharpness and on being informative either way. A short test that went against the idea counts against the grounding of its hypothesis; one that could not be run counts neither way.
@@ -50,8 +50,14 @@ Scores on earlier lists bunched together, so use the full range and let the rank
 
 log(`run folder: ${A.run}`)  // status.py looks for this line when a result was never saved
 phase('Score')
-const scorers = (await parallel(ORDERS.map((o, i) => () =>
-  agent(scorePrompt(o), { label: `scorer ${i + 1}`, phase: 'Score', effort: level(), schema: SCORES }).then(r => r && { scorer: i + 1, ...r })))).filter(Boolean)
+const scorers = []
+for (let go = 0; go < 2 && scorers.length < 3; go++) {  // a scorer that gives no answer is replaced once
+  const todo = [0, 1, 2].filter(i => !scorers.some(s => s.scorer === i + 1))
+  if (go) log(`scoring again, because no answer came back: ${todo.map(i => i + 1).join(', ')}`)
+  scorers.push(...(await parallel(todo.map(i => () =>
+    agent(scorePrompt(ORDERS[i]), { label: `scorer ${i + 1}`, phase: 'Score', effort: level(), schema: SCORES }).then(r => r && { scorer: i + 1, ...r })))).filter(Boolean))
+}
+scorers.sort((a, b) => a.scorer - b.scorer)
 if (!scorers.length) return { ended: 'FAILED', note: 'no scorer answered' }
 if (scorers.length < 3) log(`only ${scorers.length} of 3 scorers answered`)
 const mean = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0

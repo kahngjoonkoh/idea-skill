@@ -3,10 +3,13 @@
 //   kill:REGEX[:TIMES]  helpers whose label matches give no answer (the first TIMES times)     no-helper | silent-helper  the light helper type is unknown | never answers
 //   left:K              only the first K drafts of a round pass the quick check                 stand:K                    only K ideas stand after the second check
 //   repeat              the chooser names draft 3 a repeat of draft 1
+//        node selftest.mjs --as-helper      one pretend helper of workflow.mjs: the request on stdin, the answer on stdout; FAKE_MOOD says how it misbehaves
 import fs from 'fs'
-const [,, file, argsFile, outFile, scenario = ''] = process.argv
-const source = fs.readFileSync(file, 'utf8')
-const args = JSON.parse(fs.readFileSync(argsFile, 'utf8'))
+const helping = process.argv[2] === '--as-helper'
+const [,, file, argsFile, outFile, scenario = ''] = helping ? [] : process.argv
+const job = helping ? (() => { try { return JSON.parse(fs.readFileSync(process.env.IDEA_SCHEMA_FILE.replace(/[^/]*$/, 'job.json'), 'utf8')) } catch { return { args: {} } } })() : null
+const source = helping ? '' : fs.readFileSync(file, 'utf8')
+const args = helping ? job.args : JSON.parse(fs.readFileSync(argsFile, 'utf8'))
 const logs = [], calls = [], progress = [], killed = {}
 const wants = Object.fromEntries(scenario.split(',').filter(Boolean).map(s => [s.split(':')[0], s.split(':').slice(1)]))
 const problem = m => logs.push('!! ' + m)
@@ -67,6 +70,21 @@ function answer(L, prompt, opts) {
   if (L.startsWith('recheck:')) return { results: L.slice(8).split('+').map(id => { const v = item('results'), k = Number(id.slice(1)), falls = wants.stand ? k > Number(wants.stand[0]) : k === 5; return { ...v, id, stands: falls ? 'falls' : k % 2 ? 'stands after changes' : 'stands', falls_because: falls ? 'paper Z, "passage"' : '', novelty_verdict: falls ? 'answered' : 'still open', amended: k % 2 ? [{ part: 'predictions', text: `Amended prediction (${id}), unlike P01` }] : [], bottom_line: `bottom line ${id}` } }) }
   if (L.startsWith('scorer')) { const ids = [...new Set(prompt.match(/final\/(P\d\d)/g).map(s => s.slice(6)))]; return { ...fake(opts.schema), scores: ids.map(id => { const k = Number(id.slice(1)), s = Math.min(3, 1 + (k % 3)); return { ...item('scores'), id, scored: true, sharpness: s, depth: s, grounding: 2, generality: 2, novelty: s, significance: s, rigour: 2, either_way: 3, pilot_odds: Math.min(95, 30 + 5 * k), interest_fit: 1 + (k % 5) } }), ranking: [...ids].sort() } }
   return opts.schema ? fake(opts.schema) : 'done'
+}
+if (helping) {
+  const prompt = fs.readFileSync(0, 'utf8'), L = process.env.IDEA_HELPER_LABEL, mood = process.env.FAKE_MOOD || '', form = process.env.IDEA_SCHEMA_FILE
+  const first = () => { const f = `scratch-${mood}-${L.replace(/\W/g, '-')}`; const is = !fs.existsSync(f); fs.writeFileSync(f, ''); return is }
+  if (!form) { console.log('{"word": "none", "written": false}'); process.exit() }
+  if (mood === 'crash' || mood === 'crash-once' && first()) { console.error('out of order'); process.exit(9) }
+  if (mood === 'hang-last' && L === 'scorer 3') await new Promise(r => setTimeout(r, 60000))
+  const good = `scratch-good-${L.replace(/\W/g, '-')}`, mending = prompt.startsWith('Another helper answered')
+  if (mending && mood === 'gap-once') { console.log('{"incomplete": true}'); process.exit() }
+  if (mood === 'gap-once' && first()) { console.log('{"scores": "none"}'); process.exit() }
+  const x = mending ? JSON.parse(fs.readFileSync(good, 'utf8')) : answer(L, prompt, { schema: JSON.parse(fs.readFileSync(form, 'utf8')) })
+  if (mood === 'form-once' && !mending) { fs.writeFileSync(good, JSON.stringify(x)); console.log('Here it is: {"scores": []}'); process.exit() }
+  const text = JSON.stringify(x)
+  console.log(mood === 'chatty' ? `See [1] and {this}:\n\`\`\`json\n${text}\n\`\`\`\nI hope that helps {you}.` : mood === 'formula' ? text.replace('"(', '"\\alpha and \\sum (') : text)
+  process.exit()
 }
 async function agent(prompt, opts = {}) {
   const L = opts.label || '', at = calls.length

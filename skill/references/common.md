@@ -9,7 +9,21 @@ For the copy that does the work. SKILL is the skill's folder and RUN the run fol
 - Keep each result: `python3 RUN/kit/save.py RUN NAME OUTPUT_FILE`, where OUTPUT_FILE is the path in its notification.
 - **A workflow that stops early** returns `ended`, and save.py only logs its cost. Read its log and launch it once more as a new run with the same args. Do not use `resumeFromRunId`: it
   replays the recorded replies and can stop at the same point. If it fails again, stop and say so, unless status.py offers another next step.
+- **Outside Claude Code** the next section replaces the two points on starting and waiting.
 - `python3 RUN/kit/status.py RUN` always shows what is done and what comes next, also after your own context was summarised, and it finds results of workflows that finished but were never saved.
+
+## Outside Claude Code
+
+There is no Workflow tool, so `workflow.mjs` runs the same scripts; it needs Node.js 18 or later. Nothing wakes you: you wait with a command, and your turn goes on until the report is written.
+
+1. **Start.** `status.py` prints the whole command as `call:`. Where the instructions write `Workflow({scriptPath: ..., args: {...common, ...}})` instead, put that object into `RUN/call.json` as JSON, without the common args, which are added for you, and run
+   `node RUN/kit/workflow.mjs start RUN/call.json`. For two workflows side by side use two files. The work goes on in the background.
+2. **Wait** with the command that it prints. That comes back after 100 seconds; if your shell tool allows longer calls, add for example `--seconds 1500` and give the call a longer time limit. `STILL WORKING` means: run it again, and say nothing in between. A step often takes 5 to 60 minutes.
+3. **Save** when it says `FINISHED`: `python3 RUN/kit/save.py RUN NAME OUTPUT_FILE` with the file that it names. status.py prints this as `then:`.
+
+`IT WAS CUT OFF`, or you lost track: run status.py and make its call again; the answers so far are kept. To end a workflow (TaskStop in the instructions): `node RUN/kit/workflow.mjs stop JOB`, with the folder from the wait command.
+If the workflow ended because helpers did not start, `log.txt` in that folder says why. `node RUN/kit/workflow.mjs check` tests one helper.
+Your own searches: `python3 RUN/kit/search.py "WORDS"`, and `--open ID` to read a paper.
 
 ## Rules
 

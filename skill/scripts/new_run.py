@@ -18,6 +18,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 from estimate import usage
 from funnel import FEWEST, LEVEL, MOST, RULES, USUAL, mine, plan, rules
+from harness import harness
 
 PIN = "86ff58ff9065600f4bd81eb415a1b3565130b11b"  # driver.py relies on this version's internals
 URL = "https://github.com/declare-lab/IDEAgent.git"
@@ -90,7 +91,9 @@ def install(folder: Path):
 
 
 def install_helper() -> bool:
-    """The light helper type lives in ~/.claude/agents. Sessions that are open pick it up within seconds."""
+    """The light helper type lives in ~/.claude/agents. Sessions that are open pick it up within seconds. Elsewhere workflow.mjs knows what it stands for."""
+    if harness() != "claude":
+        return True
     ours, there = SKILL / "agents/idea-helper.md", CLAUDE / "agents/idea-helper.md"
     try:
         if there.exists() and "for the /idea skill" not in there.read_text(errors="replace"):  # install.sh --uninstall goes by the same words
@@ -140,7 +143,7 @@ def main():
         shutil.copy2(SKILL / "references" / f"template-{f}", run / f)
     common = {"run": str(run), "effort": LEVEL[a.kind], **({"helper": "idea-helper"} if install_helper() else {}), **({"bulk": a.bulk} if a.bulk else {}), **({"rules": rules()} if rules() != RULES else {})}
     info = {"slug": slug, "topic": a.topic, "have": a.have, "created": str(date.today()), "started": datetime.now().astimezone().isoformat(timespec="seconds"),
-            "mode": mode, **plan(a.kind, a.ideas), "effort": LEVEL[a.kind], "common": common, "week_before": usage()}
+            "harness": harness(), "mode": mode, **plan(a.kind, a.ideas), "effort": LEVEL[a.kind], "common": common, "week_before": usage()}
     if tool:
         info |= {"tool": str(tool), "pin": PIN}
     (run / "run.json").write_text(json.dumps(info, indent=1, ensure_ascii=False))

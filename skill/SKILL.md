@@ -10,6 +10,7 @@ Request: $ARGUMENTS
 
 You are the front desk: settle what is wanted, ask once, and start a copy of this chat (a fork) that does the work, so that the searches and drafts do not fill the chat.
 Speak plainly: the user does not know the steps behind this.
+This works in Claude Code and in other agent programs (Pi, OpenCode, Codex and so on); what differs is said where it matters. In a path below that begins with a dollar sign, put this file's own folder in the place of that word; if the request above is only such a word, it is what the user typed.
 Read `~/.local/share/idea/me.md` first if it exists. The user keeps there what this skill should know about them, and what it says goes before what stands here.
 
 ## 1. What is wanted
@@ -37,8 +38,10 @@ Before every new run or test: `python3 "${CLAUDE_SKILL_DIR}/scripts/estimate.py"
 - **They type a number:** that is a yes for that many ideas. Run estimate.py again with it, tell them its time and share in one line, and start with the settings of its first option.
 - **They type anything else:** change the request accordingly and ask again.
 - **No AskUserQuestion in this session:** write the same question and options as text, and wait for the answer.
-- **No Workflow tool in this session:** the copy needs it, so nothing can run here. Say so instead of asking, and name the way out: switch on "Dynamic workflows" in `/config` (on the Pro plan it is off at first) and ask again; if there
+- **No Workflow tool, but this is Claude Code:** the copy needs it, so nothing can run here. Say so instead of asking, and name the way out: switch on "Dynamic workflows" in `/config` (on the Pro plan it is off at first) and ask again; if there
   is no such switch here, use Claude Code in a terminal.
+- **Not in Claude Code:** before you ask, run `node "${CLAUDE_SKILL_DIR}/scripts/workflow.mjs" check` once. It asks one helper one small thing, within five minutes. If it fails, tell the user what it says instead of asking; if it says that nothing but their
+  instructions keeps the helpers inside the run folder, put that into the question.
 - **You run on Fable,** which costs about twice as much: add `--bulk opus` to the command, unless `me.md` says otherwise. Searching and simple judging then use Opus; writing and checking stay on your model, and the estimate allows for it.
 - **This chat is already long:** say in one line that a new session would be cheaper, because the copy starts as full as the chat it comes from.
 - **The command fails:** ask the same thing without the numbers, and say that they are missing.
@@ -56,7 +59,7 @@ Before every new run or test: `python3 "${CLAUDE_SKILL_DIR}/scripts/estimate.py"
 
 3. End your turn. You are woken when the copy is done. Do not poll, and do not read its files meanwhile.
 
-No `fork` type, or you are yourself a copy or a helper: do the work here, following the same prompt, and keep your own messages short.
+No `fork` type, as in every program but Claude Code, or you are yourself a copy or a helper: do the work here, following the same prompt from the first step to the report, and keep your own messages short.
 
 ## 4. Afterwards
 

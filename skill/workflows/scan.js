@@ -34,7 +34,7 @@ const prompt = (f) => `Survey one corner of a research topic, so that new resear
 Topic: ${A.topic}
 Your corner: ${f.ask}
 
-Load the paper tools with ToolSearch: select:mcp__claude_ai_alphaXiv__discover_papers,mcp__claude_ai_alphaXiv__answer_pdf_queries,mcp__claude_ai_alphaXiv__get_paper_content,WebSearch. If the three alphaXiv tools are not there, try the same names beginning with mcp__alphaxiv__ instead. If those are missing too, or ask for a sign-in, search arxiv.org with WebSearch and open the papers there.
+${A.search || 'Load the paper tools with ToolSearch: select:mcp__claude_ai_alphaXiv__discover_papers,mcp__claude_ai_alphaXiv__answer_pdf_queries,mcp__claude_ai_alphaXiv__get_paper_content,WebSearch. If the three alphaXiv tools are not there, try the same names beginning with mcp__alphaxiv__ instead. If those are missing too, or ask for a sign-in, search arxiv.org with WebSearch and open the papers there.'}
 
 Return up to ${PER} papers that matter most in your corner: about two thirds from the last two years, the rest the older results everyone builds on. Prefer papers that found something surprising, failed in an instructive way, or disagree with another paper, over papers that announce a tool. Open the abstract of every paper you list, and more than the abstract for the three most important.
 Then list the established results a new idea must not simply rediscover, and the open disagreements.

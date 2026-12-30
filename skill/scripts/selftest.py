@@ -2,14 +2,14 @@
 """Checks the skill with pretend helpers. No model is called, no run is started, and nothing outside a temporary folder changes.
 
 usage: selftest.py [WORD ...]     every part, or only the parts whose name contains a WORD: calls, question, whole, lost, short, smaller, test,
-                                  deeper, older, limits, text, fetch, install
+                                  deeper, older, harness, limits, text, fetch, install
        selftest.py --ask          also ask a model once which number is the count in a dozen requests; this uses a little of the plan
 
 Needs Node.js, which the skill itself does not. Run it after every change to the skill. Whole runs are driven the way the copy of a chat does it:
 by the calls that status.py prints. The part "deeper" is skipped if IDEAgent is not installed; the first deeper run installs it. The part "install"
 needs a checkout, because an installed copy does not hold install.sh. All names, dates and figures in here are made up.
 """
-import itertools, json, os, re, shlex, shutil, subprocess, sys, tempfile
+import itertools, json, os, re, shlex, shutil, subprocess, sys, tempfile, time
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -35,7 +35,9 @@ esac
 """)
 (TOP / "bin/claude").chmod(0o755)
 ENV = {**os.environ, "PATH": f"{TOP / 'bin'}:{os.environ['PATH']}", "IDEA_INDEX": str(TOP / "index"), "CLAUDE_CONFIG_DIR": str(TOP / "config"), "CLAUDE_CODE_TMPDIR": str(TOP / "tmp"),
-       "PYTHONDONTWRITEBYTECODE": "1", "IDEA_USAGE_TIMEOUT": "10", "FAKE_USAGE": "", "FAKE_PLAN": '{"subscriptionType": "ultra"}'}
+       "PYTHONDONTWRITEBYTECODE": "1", "IDEA_HARNESS": "claude", "IDEA_USAGE_TIMEOUT": "10", "FAKE_USAGE": "", "FAKE_PLAN": '{"subscriptionType": "ultra"}'}
+IDEAGENT = subprocess.run([sys.executable, "-B", "-c", "import sys; sys.path.insert(0, sys.argv[1]); import new_run; print(new_run.IDEAGENT)", str(SKILL / "scripts")], capture_output=True, text=True).stdout.strip()  # where the user has it
+os.environ |= {"IDEA_INDEX": ENV["IDEA_INDEX"], "IDEA_HARNESS": "claude"}  # for what is imported here: otherwise the user's own finished runs change the figures
 bad, counter = [], itertools.count(1)
 
 
@@ -346,11 +348,14 @@ def part_lost():
         _, r, logs, _ = quick(scenario)
         ok(f"{scenario}: the ordinary helper takes over", len(r["cards"]) == 10 and says in logs)
     run = new("Lost later")
-    seen, text = drive(run, ["", "kill:^recheck.P01:1", "kill:^scorer 2"])
+    seen, text = drive(run, ["", "kill:^recheck.*P01:1", "kill:^scorer 2"])
     ok("a lost second checker is replaced, two scorers are enough", names(seen) == ["quick", "second", "score"] and seen[1][2]["count"]["Second check"] == 5 and "2 of 3 scorers answered" in text, text[-900:])
     run = new("Lost twice")
-    seen, text = drive(run, ["", "kill:^recheck.P01,stand:20"])
+    seen, text = drive(run, ["", "kill:^recheck.*P01,stand:20"])
     ok("lost twice, but five others stand: they are scored, and the lost ones are listed", names(seen) == ["quick", "second", "score"] and len(json.loads((run / "ranking.json").read_text())) == 5 and text.count("ranked below the ones that went on") >= 1, text[-1500:])
+    run = new("Lost scorer")
+    seen, text = drive(run, ["", "", "kill:^scorer 2:1"])
+    ok("a lost scorer is replaced once", seen[2][2]["count"]["Score"] == 4 and "3 of 3 scorers answered" in text, text[-900:])
     run = new("Lost scorers")
     seen, text = drive(run, ["", "", "kill:^scorer", ""])
     ok("all scorers lost: the call is offered again", names(seen) == ["quick", "second", "score", "score"] and line(text, "next: ") == "report", names(seen))
@@ -494,6 +499,7 @@ def part_test():
 def part_deeper():
     """The long pipeline: IDEAgent's drafts are made up, the rest is played through"""
     sys.path.insert(0, str(SKILL / "scripts"))
+    os.environ["IDEAGENT_HOME"] = IDEAGENT
     import new_run
     if new_run.problem(new_run.IDEAGENT):
         return print(f"      skipped: IDEAgent at {new_run.IDEAGENT} is {new_run.problem(new_run.IDEAGENT)}")
@@ -647,6 +653,119 @@ def part_older():
     ok("of two runs of one day, the later one comes first", 0 < t.find("logged later that day") < t.find("normal: **T**"), t)
 
 
+def part_harness():
+    """Other agent programs: the same runs through workflow.mjs, with pretend programs as helpers"""
+    sys.path.insert(0, str(SKILL / "scripts"))
+    import harness
+    code = (SKILL / "scripts/workflow.mjs").read_text()
+    ok("both scripts know the same programs", set(re.findall(r"^  (\w+): \{", code.split("const HELPERS = {")[1].split("\n}\n")[0], re.M)) == set(harness.PROGRAMS) - {"claude"} | {"custom"})
+    for args, name in (("claude --resume x", "claude"), ("/x/bin/opencode serve --stdio", "opencode"), ("node --no-warnings /x/bin/pi -p", "pi"), ("node /x/lib/codex.js exec", "codex"), ("vim pi", ""), ("bash -c claude", ""), ("", "")):
+        ok(f"{args!r} is {name or 'no agent program'}", harness.program(args) == name, harness.program(args))
+    asks = f"node {shlex.quote(str(SKILL / 'scripts/selftest.mjs'))} --as-helper"
+    me = TOP / "index/me.md"
+    me.write_text(f"Helper command: {asks}\nHelpers at once: 6\n")
+    other = {"IDEA_HARNESS": "elsewhere", "IDEA_RETRY_SECONDS": "0"}
+    before = dict(ENV)
+    ENV.update(other)
+    runner = lambda *a, **env: subprocess.run(["node", str(SKILL / "scripts/workflow.mjs"), *map(str, a)], capture_output=True, text=True, env={**ENV, **env}, cwd=TOP)
+    try:
+        (TOP / "bin/claude.asked").write_text("")
+        q = ask("--topic", "t")["ask"]["questions"][0]["question"]
+        ok("the question speaks of tokens, asks Claude nothing, and says whose figures these are", "fresh input tokens" in q and "weekly" not in q and "measured with Claude" in q and not (TOP / "bin/claude.asked").read_text(), q)
+        run = new("Elsewhere", "--ideas", "2")
+        text = status(run)
+        for _ in range(8):
+            if line(text, "next: ") == "report":
+                break
+            call = shlex.split(line(text, "call: "))
+            p = subprocess.run(call, capture_output=True, text=True, env=ENV, cwd=TOP)
+            again = subprocess.run(call, capture_output=True, text=True, env=ENV, cwd=TOP).stdout if names_of(run) == ["quick-1"] else ""
+            if again:
+                ok("the same call twice starts one workflow", "running already" in again or "FINISHED" in status(run), again)
+            w = subprocess.run([*shlex.split(p.stdout.splitlines()[-1]), "--seconds", "60"], capture_output=True, text=True, env=ENV)
+            ok(f"{Path(json.loads((run / 'call.json').read_text())['scriptPath']).name}: started, awaited, finished", p.returncode == 0 and "FINISHED. OUTPUT_FILE is " in w.stdout, p.stdout + p.stderr + w.stdout + w.stderr)
+            if w.returncode:
+                return
+            out = Path(w.stdout.strip().split("OUTPUT_FILE is ")[1])
+            wrong = [l for l in json.loads(out.read_text())["logs"] if "NO ANSWER" in l or "threw" in l or "broke off" in l]
+            ok("  every helper answered", not wrong, wrong)
+            save = shlex.split(line(text, "then: ").split("then: ")[-1])
+            text = sh(*(out if x == "OUTPUT_FILE" else x for x in save[1:]))
+        ok("a whole run gets to the report", line(text, "next: ") == "report" and json.loads((run / "ranking.json").read_text()), text[-900:])
+        ok("  readers cannot see who wrote what", not leaks(run), leaks(run))
+        costs = [json.loads(l) for l in (run / "costs.jsonl").read_text().splitlines()]
+        ok("  and every step was timed", len(costs) == 3 and all(c["start"] <= c["end"] and c["agents"] for c in costs), costs)
+        finish(run)
+        # one helper after another that does not do as asked
+        call = TOP / "call.json"
+        def one(slug, mood, script="score.js", **more):
+            run = new(slug, "--ideas", "2")
+            call.write_text(json.dumps({"scriptPath": str(run / "kit" / script), "args": {"ids": ["P01", "P02"], **more}}))
+            p = runner("start", call, FAKE_MOOD=mood)
+            job = shlex.split(p.stdout.splitlines()[-1])[-1]
+            return run, Path(job), runner("wait", job, "--seconds", "30")
+        read_out = lambda job: json.loads((job / f"{job.name}.output").read_text())
+        for mood, says in (("chatty", "an answer with words and a [1] around it is understood"), ("formula", "so is a formula with single backslashes"), ("crash-once", "a program that ends with an error is started again"), ("form-once", "an answer in the wrong form is put right"), ("gap-once", "an answer that lacks a part is asked for anew, not filled up")):
+            _, job, _ = one(mood, mood)
+            d = read_out(job)
+            ok(says, "scorers" in d["result"] and len(d["result"]["scorers"]) == 3 and all(len(t["totals"]) == 3 for t in d["result"]["table"]), d["logs"])
+        _, job, _ = one("never", "crash")
+        d = read_out(job)
+        ok("helpers that never answer: it ends, and the log says why", d["result"]["ended"] == "FAILED" and any("ended with code 9: out of order" in l for l in d["logs"]), d)
+        big = new("big", "--ideas", "2")
+        call.write_text(json.dumps({"scriptPath": str(big / "kit/quick.js"), "args": {"topic": "x " * 150000, "fresh": 2, "plain": 1}}))
+        w = runner("wait", shlex.split(runner("start", call).stdout.splitlines()[-1])[-1], "--seconds", "50")
+        ok("a request longer than a command line may be gets through", "FINISHED" in w.stdout and not [l for l in read_out(big / "work/quick-1")["logs"] if "NO ANSWER" in l], w.stdout + w.stderr)
+        # cut off and continued
+        run = new("cut", "--ideas", "2")
+        (run / "final").mkdir()
+        call.write_text(json.dumps({"scriptPath": str(run / "kit/score.js"), "args": {"ids": ["P01", "P02"]}}))
+        job = shlex.split(runner("start", call, FAKE_MOOD="hang-last").stdout.splitlines()[-1])[-1]
+        for _ in range(100):
+            if len(list(Path(job).glob("answer-*.json"))) == 2:
+                break
+            time.sleep(0.1)
+        ok("status.py knows that it is still running", "STILL RUNNING: score-1" in status(run), status(run))
+        ok("waiting has an end", runner("wait", job, "--seconds", "1").returncode == 3)
+        runner("stop", job)
+        time.sleep(0.3)
+        ok("stop ends it", "CUT OFF" in runner("wait", job).stdout)
+        o = runner("start", call)
+        runner("wait", job, "--seconds", "30")
+        ok("the same call goes on where it was, with the answers it had", "Going on" in o.stdout and read_out(Path(job))["agentCount"] == 3 and (Path(job) / "log.txt").read_text().count("started: ") == 4, (Path(job) / "log.txt").read_text())
+        o = runner("check")
+        ok("check notices a helper that cannot run commands", o.returncode == 1 and "Helpers do not work here (custom)" in o.stderr, o.stdout + o.stderr)
+        me.unlink()
+        o = runner("check")
+        ok("an unknown program is asked for by name", o.returncode == 1 and "IDEA_HARNESS=" in o.stderr and "Helper command" in o.stderr, o.stderr)
+        # what each program prints is read as it should be
+        stub = TOP / "programs"
+        stub.mkdir()
+        J = lambda *events: "\n".join(json.dumps(e) for e in events)
+        said = '{"word": "W", "written": true}'
+        prints = {"pi": J({"type": "session"}, {"type": "message_end", "message": {"role": "assistant", "content": [{"type": "text", "text": said}], "usage": {"input": 5, "output": 1}, "stopReason": "stop"}}),
+                  "opencode": J({"type": "text", "part": {"messageID": "a", "text": "I look."}}, {"type": "text", "part": {"messageID": "b", "text": said}}, {"type": "step_finish", "part": {"tokens": {"input": 5, "output": 1}}}),
+                  "codex": J({"type": "item.completed", "item": {"type": "agent_message", "text": said}}, {"type": "turn.completed", "usage": {"input_tokens": 5, "cached_input_tokens": 1, "output_tokens": 1}}),
+                  "gemini": "Loaded.\n" + json.dumps({"response": said, "stats": {}}, indent=1), "copilot": said}
+        for name, printed in prints.items():
+            (stub / name).write_text(f"#!/bin/sh\nread -r x; w=$(cat word.txt); cp word.txt copy.txt; cat > /dev/null\nsed \"s/W/$w/\" <<'END'\n{printed}\nEND\n")
+            (stub / name).chmod(0o755)
+            o = runner("check", IDEA_HARNESS=name, PATH=f"{stub}:{ENV['PATH']}")
+            ok(f"{name}: its answer is found in what it prints", f"Helpers work here: {name}" in o.stdout, o.stdout + o.stderr)
+        ENV["IDEA_HARNESS"] = "claude"
+        run = new("Moves", "--ideas", "2")
+        ENV["IDEA_HARNESS"] = "pi"
+        ok("a run can go on in another program", "goes on with pi helpers" in status(run) and "workflow.mjs' start" in line(status(run), "call: ").replace("workflow.mjs start", "workflow.mjs' start"), status(run))
+    finally:
+        ENV.clear()
+        ENV.update(before)
+        me.unlink(missing_ok=True)
+
+
+def names_of(run):
+    return sorted(f.name for f in run.glob("work/*"))
+
+
 def part_limits():
     """The wrapper around helpers' scripts, at small sizes"""
     wrap = lambda *c, **env: subprocess.run(["bash", str(SKILL / "scripts/limited.sh"), *c], capture_output=True, text=True, env={**ENV, **env})
@@ -747,7 +866,9 @@ def part_install():
     script = CHECKOUT / "install.sh"
     home, project = TOP / "home of somebody", TOP / "project of somebody"
     claude, share = home / ".claude", home / ".local/share"
-    env = {**{k: v for k, v in ENV.items() if k != "CLAUDE_CONFIG_DIR"}, "HOME": str(home)}
+    programs = ("pi", "opencode", "codex", "gemini", "copilot")
+    path = ":".join(d for d in ENV["PATH"].split(":") if not any((Path(d) / p).exists() for p in programs))  # as if only Claude Code were here
+    env = {**{k: v for k, v in ENV.items() if k != "CLAUDE_CONFIG_DIR"}, "HOME": str(home), "PATH": path}
     files = lambda: {str(f.relative_to(TOP)): f.read_bytes() for top in (home, project) for f in top.rglob("*") if f.is_file()}
 
     def run(*a, fail=False):
@@ -806,6 +927,18 @@ def part_install():
         (agent / ".git/made-by-idea-skill").write_text("unfinished\n")
         (agent / "half").write_text("x")
         ok("one that the skill could not finish goes", "removed" in run("--uninstall") and not agent.exists())
+    shared, now = home / ".agents/skills/idea", files()
+    ok("nothing went into the shared folder, because no other program is here", not shared.exists())
+    run("--for", "agents")
+    ok("--for agents: only there", (shared / "SKILL.md").exists() and (stranger / "SKILL.md").read_text() == "somebody's SKILL.md" if stranger.exists() else (shared / "SKILL.md").exists())
+    ok("uninstall finds it there, and leaves the rest", "skills/idea" in run("--uninstall") and files() == now and not shared.exists())
+    (TOP / "bin/pi").write_text("#!/bin/sh\n")
+    (TOP / "bin/pi").chmod(0o755)
+    o = run()
+    ok("with Claude Code and another program: in both places", (shared / "NOTICE").exists() and (stranger / "NOTICE").exists() and "/skill:idea" in o, o)
+    run("--uninstall")
+    (TOP / "bin/pi").unlink()
+    ok("an unknown place is refused", "unknown option" in run("--for", "everybody", fail=True))
 
 
 parts = {k[5:]: f for k, f in globals().copy().items() if k.startswith("part_") and k != "part_ask"}

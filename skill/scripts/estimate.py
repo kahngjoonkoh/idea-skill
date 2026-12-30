@@ -7,6 +7,8 @@ usage: estimate.py [N] --topic "..."  [--bulk MODEL]     N ideas on a topic (5 i
 Prints one JSON object: `ask` goes to AskUserQuestion as it is, `start_with` holds the new_run.py options for each answer, `basis` says what the
 numbers rest on. --bulk: the session runs on a model about twice as dear, and searching and simple judging go to MODEL (see SKILL.md).
 
+Outside Claude Code there is no weekly meter: the price is then given in tokens, and only runs of the same agent program are learned from.
+
 Where the numbers come from: the table in lessons.md (minutes and price of single helpers) and the step times in RUN/costs.jsonl of the finished
 runs in the index. Helpers of a step work side by side, so the step takes as long as the slowest: the time is drawn many times over from the
 measured minutes, each draw stretched or shortened a little because few helpers have been timed, and the range is where most draws land.
@@ -19,6 +21,7 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 from funnel import FEWEST, HOME, LEVEL, MOST, USUAL, costs, kind_of, looks, plan, read
+from harness import at_once, harness
 
 HERE = Path(__file__).resolve().parent
 LESSONS = next((f for f in (HERE.parent / "references/lessons.md", HERE / "lessons.md") if f.exists()), None)
@@ -27,7 +30,6 @@ WEEK = {"pro": 1, "max": 5, "ultra": 10}  # each plan's weekly usage as a multip
 MEASURED_ON = "ultra"  # the plan behind the price of 1% of the week in lessons.md
 LADDER = ["low", "medium", "high", "xhigh", "max"]
 ENOUGH = 5   # helpers of one kind that have to be timed before the table no longer counts
-AT_ONCE = 16  # helpers of one workflow that run side by side
 # Which row of the table a phase of a workflow belongs to; None stands for the workflow as a whole
 ROWS = {("quick", "Look around"): "look", ("quick", "Directions"): "directions", ("quick", "Write"): "writer", ("quick", "Check"): "quick check", ("quick", "Choose"): "chooser",
         ("second", "Second check"): "second check", ("scores", "Score"): "scorer", ("checks", "Check"): "first check", ("scan", "Scan"): "scan",
@@ -47,7 +49,9 @@ def claude(*words: str) -> str:
 
 @cache
 def subscription() -> str:
-    """The plan: pro, max or ultra. "api" means paying per token. Empty if it cannot be read, or if nobody publishes how much a week of it holds (Team, Enterprise)."""
+    """The plan: pro, max or ultra. "api" means paying per token, and every other agent program. Empty if it cannot be read, or if nobody publishes how much a week of it holds (Team, Enterprise)."""
+    if harness() != "claude":
+        return "api"
     try:
         d = json.loads(claude("auth", "status"))
     except ValueError:
@@ -62,6 +66,8 @@ def subscription() -> str:
 
 def usage() -> dict | None:
     """{"used": 12, "resets": "Jan 5, 4pm"} from `claude -p "/usage"`; None if it cannot be read. `model`: a separate meter for one model."""
+    if harness() != "claude":
+        return None
     text = claude("-p", "/usage", "--no-session-persistence")  # or Claude Code would keep the whole printout as a chat
     lines, found = text.splitlines(), []
     for i, line in enumerate(lines):
@@ -112,7 +118,7 @@ def finished() -> list[tuple[dict, list[dict]]]:
     """(run.json, costs.jsonl) of every finished run whose steps were timed"""
     index = [json.loads(l) for l in INDEX.read_text().splitlines() if l.strip()] if INDEX.exists() else []
     some = [(read(Path(r["run"]) / "run.json", {}), costs(Path(r["run"]))) for r in index]
-    return [(i, c) for i, c in some if i.get("effort") and any(x["step"] == "whole run" for x in c)]
+    return [(i, c) for i, c in some if i.get("effort") and i.get("harness", "claude") == harness() and any(x["step"] == "whole run" for x in c)]
 
 
 def span(x: dict) -> float:
@@ -202,14 +208,22 @@ def steps(kind: str, want: int) -> list[dict]:
     return [step("first check"), *[second(1)] * (p["checks"] - 1), own("test")]
 
 
+def in_time_with(draws: list[float], side: int) -> float:
+    """How long helpers take of whom only so many work side by side: whoever is free takes the next one"""
+    ends = [0.0] * side
+    for d in draws:
+        ends[ends.index(min(ends))] += d
+    return max(ends)
+
+
 def minutes(some: list[dict], level: str) -> tuple[float, float]:
-    dice, totals = random.Random(1), []
+    dice, totals, side = random.Random(1), [], at_once()
     for _ in range(3000):
         total = 0
         for s in some:
             pool, _ = helper(s["row"], level)
             draws = [dice.choice(pool) * math.exp(dice.gauss(0, 0.25)) for _ in range(s["helpers"])]
-            time = sum(draws) if s["in_a_row"] else sum(max(draws[i:i + AT_ONCE]) for i in range(0, len(draws), AT_ONCE))
+            time = sum(draws) if s["in_a_row"] else in_time_with(draws, side)
             total += 0 if s["beside"] else time * s["size"]
         totals.append(total)
     totals.sort()
@@ -285,6 +299,8 @@ def question(want: int, topic: str, test: bool, bulk: str) -> dict:
     ran = sum(kind_of(i) == main for i, _ in finished())
     before = f"Going by {ran} earlier run{'s' * (ran > 1)}" if ran else "Estimate"
     used = f" {week['used']}% of the week is used so far" + (f"; it starts again {week['resets']}" if week["resets"] else "") + "." if week else "" if subscription() == "api" else " How much of the week is already used could not be read."
+    if harness() != "claude" and not ran:
+        used += " These figures were measured with Claude; another model can take much longer or shorter, and the first run here will show it."
     if week and week["used"] + (percent(steps(*kinds[0]), LEVEL[main], bulk) or (0, 0))[1] > 100:
         used += " This run may not fit into what is left."
     if bulk and subscription() != "api":
@@ -306,7 +322,7 @@ def question(want: int, topic: str, test: bool, bulk: str) -> dict:
     timed = sum(len(measured(s["row"], LEVEL[main])[0]) for s in steps(*kinds[0]))
     return {"ask": {"questions": [{"question": asks, "header": "Idea run", "multiSelect": False, "options": [{"label": l, "description": d} for l, d, _ in options]}]},
             "start_with": {l: a + (f" --bulk {bulk}" if bulk else "") for l, _, a in options if a},
-            "basis": f"{ran} finished run(s) of this kind, {timed} timed helpers; the rest from the table in lessons.md. Plan: {subscription() or 'unknown'}. Weekly meter: {week or 'not read'}"}
+            "basis": f"{ran} finished run(s) of this kind, {timed} timed helpers; the rest from the table in lessons.md. Plan: {subscription() or 'unknown'}. Weekly meter: {week or 'not read'}. Agent program: {harness() or 'not recognised'}"}
 
 
 def main():
